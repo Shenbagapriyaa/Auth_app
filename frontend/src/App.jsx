@@ -1,7 +1,9 @@
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Eye, EyeOff, ArrowLeft, Mail } from 'lucide-react'
 import './App.css'
+
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 
 function App() {
   const [page, setPage] = useState('signup')
@@ -25,6 +27,21 @@ function App() {
 
   const passwordPattern =
     /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d\s])\S{8,}$/
+
+  // Read reset token from email link
+  useEffect(() => {
+    if (window.location.pathname === '/reset-password') {
+      const token = new URLSearchParams(window.location.search).get('token')
+
+      if (token) {
+        setResetToken(token)
+        setPage('reset')
+      } else {
+        setPage('reset')
+        setMessage('Invalid or missing reset link. Please request a new one.')
+      }
+    }
+  }, [])
 
   function handleEmailChange(e) {
     const value = e.target.value
@@ -83,9 +100,10 @@ function App() {
     }
 
     setLoading(true)
+    setMessage('')
 
     try {
-      const response = await fetch('http://localhost:5000/api/signup', {
+      const response = await fetch(`${API_URL}/api/signup`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, email, password })
@@ -122,9 +140,10 @@ function App() {
     }
 
     setLoading(true)
+    setMessage('')
 
     try {
-      const response = await fetch('http://localhost:5000/api/signin', {
+      const response = await fetch(`${API_URL}/api/signin`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password })
@@ -160,14 +179,11 @@ function App() {
     setMessage('')
 
     try {
-      const response = await fetch(
-        'http://localhost:5000/api/forgot-password',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email })
-        }
-      )
+      const response = await fetch(`${API_URL}/api/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      })
 
       const data = await response.json()
 
@@ -187,6 +203,11 @@ function App() {
   async function handleResetPassword(e) {
     e.preventDefault()
 
+    if (!resetToken) {
+      setMessage('Invalid or missing reset link. Please request a new one.')
+      return
+    }
+
     if (!passwordPattern.test(password)) {
       setPasswordError('Password does not meet the requirements')
       return
@@ -201,17 +222,14 @@ function App() {
     setMessage('')
 
     try {
-      const response = await fetch(
-        'http://localhost:5000/api/reset-password',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            token: resetToken,
-            password
-          })
-        }
-      )
+      const response = await fetch(`${API_URL}/api/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: resetToken,
+          password
+        })
+      })
 
       const data = await response.json()
 
@@ -221,6 +239,8 @@ function App() {
       }
 
       alert(data.message)
+      window.history.replaceState({}, '', '/')
+      setResetToken('')
       setPage('signin')
       clearFields()
     } catch (error) {
@@ -238,19 +258,6 @@ function App() {
   function backToSignin() {
     clearFields()
     setPage('signin')
-  }
-
-  // Read reset token from the email link
-  if (
-    page !== 'reset' &&
-    window.location.pathname === '/reset-password'
-  ) {
-    const token = new URLSearchParams(window.location.search).get('token')
-
-    if (token) {
-      setResetToken(token)
-      setPage('reset')
-    }
   }
 
   return (
