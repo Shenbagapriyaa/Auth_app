@@ -14,11 +14,21 @@ const app = express()
 app.use(cors())
 app.use(express.json())
 
+// Gmail transporter
 const transporter = nodemailer.createTransport({
   service: 'gmail',
   auth: {
     user: process.env.EMAIL_USER,
     pass: process.env.EMAIL_PASS
+  }
+})
+
+// Verify Gmail connection
+transporter.verify((error) => {
+  if (error) {
+    console.error('Gmail connection failed:', error.message)
+  } else {
+    console.log('Gmail connection successful!')
   }
 })
 
@@ -37,7 +47,8 @@ app.get('/api/db-test', async (req, res) => {
       time: result.rows[0].now
     })
   } catch (error) {
-    console.error(error.message)
+    console.error('Database test error:', error.message)
+
     res.status(500).json({
       message: 'Database connection failed'
     })
@@ -61,7 +72,8 @@ app.post('/api/create-table', async (req, res) => {
       message: 'Users table created successfully!'
     })
   } catch (error) {
-    console.error(error.message)
+    console.error('Create table error:', error.message)
+
     res.status(500).json({
       message: 'Table creation failed'
     })
@@ -99,7 +111,8 @@ app.post('/api/signup', async (req, res) => {
       })
     }
 
-    console.error(error.message)
+    console.error('Signup error:', error.message)
+
     res.status(500).json({
       message: 'Signup failed'
     })
@@ -153,7 +166,8 @@ app.post('/api/signin', async (req, res) => {
       }
     })
   } catch (error) {
-    console.error(error.message)
+    console.error('Signin error:', error.message)
+
     res.status(500).json({
       message: 'Signin failed'
     })
@@ -177,6 +191,8 @@ app.post('/api/forgot-password', async (req, res) => {
     )
 
     if (result.rows.length === 0) {
+      console.log('Forgot password requested for an unregistered email')
+
       return res.json({
         message: 'If the account exists, a reset link has been sent.'
       })
@@ -203,7 +219,7 @@ app.post('/api/forgot-password', async (req, res) => {
     const resetLink =
       `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`
 
-    await transporter.sendMail({
+    const mailInfo = await transporter.sendMail({
       from: process.env.EMAIL_USER,
       to: email,
       subject: 'Reset Your Password',
@@ -216,6 +232,10 @@ app.post('/api/forgot-password', async (req, res) => {
         <p>If you did not request this, please ignore this email.</p>
       `
     })
+
+    console.log('Password reset email sent successfully!')
+    console.log('Email message ID:', mailInfo.messageId)
+    console.log('Email response:', mailInfo.response)
 
     res.json({
       message: 'If the account exists, a reset link has been sent.'
@@ -309,7 +329,6 @@ app.post('/api/reset-password', async (req, res) => {
 // Create tables and start server
 async function startServer() {
   try {
-    // Create users table first
     await pool.query(`
       CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
@@ -322,7 +341,6 @@ async function startServer() {
 
     console.log('Users table ready!')
 
-    // Create password reset tokens table
     await pool.query(`
       CREATE TABLE IF NOT EXISTS password_reset_tokens (
         id SERIAL PRIMARY KEY,
