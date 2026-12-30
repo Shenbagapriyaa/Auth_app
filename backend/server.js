@@ -5,7 +5,7 @@ const express = require('express')
 const cors = require('cors')
 const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
-const nodemailer = require('nodemailer')
+const { Resend } = require('resend')
 const crypto = require('crypto')
 const pool = require('./db')
 
@@ -14,23 +14,8 @@ const app = express()
 app.use(cors())
 app.use(express.json())
 
-// Gmail transporter
-const transporter = nodemailer.createTransport({
-  service: 'gmail',
-  auth: {
-    user: process.env.EMAIL_USER,
-    pass: process.env.EMAIL_PASS
-  }
-})
-
-// Verify Gmail connection
-transporter.verify((error) => {
-  if (error) {
-    console.error('Gmail connection failed:', error.message)
-  } else {
-    console.log('Gmail connection successful!')
-  }
-})
+// Resend email setup
+const resend = new Resend(process.env.RESEND_API_KEY)
 
 // Home route
 app.get('/', (req, res) => {
@@ -219,9 +204,9 @@ app.post('/api/forgot-password', async (req, res) => {
     const resetLink =
       `${process.env.FRONTEND_URL}/reset-password?token=${resetToken}`
 
-    const mailInfo = await transporter.sendMail({
-      from: process.env.EMAIL_USER,
-      to: email,
+    const { data, error } = await resend.emails.send({
+      from: 'FirstCare Auth <onboarding@resend.dev>',
+      to: [email],
       subject: 'Reset Your Password',
       html: `
         <h2>Password Reset Request</h2>
@@ -233,9 +218,13 @@ app.post('/api/forgot-password', async (req, res) => {
       `
     })
 
+    if (error) {
+      console.error('Resend email error:', error)
+      throw new Error(error.message || 'Email sending failed')
+    }
+
     console.log('Password reset email sent successfully!')
-    console.log('Email message ID:', mailInfo.messageId)
-    console.log('Email response:', mailInfo.response)
+    console.log('Resend email ID:', data?.id)
 
     res.json({
       message: 'If the account exists, a reset link has been sent.'
@@ -252,6 +241,7 @@ app.post('/api/forgot-password', async (req, res) => {
 // Reset Password
 app.post('/api/reset-password', async (req, res) => {
   let client
+  let transactionStarted = false
 
   try {
     const { token, password } = req.body
@@ -279,6 +269,7 @@ app.post('/api/reset-password', async (req, res) => {
     client = await pool.connect()
 
     await client.query('BEGIN')
+    transactionStarted = true
 
     const result = await client.query(
       `DELETE FROM password_reset_tokens
@@ -289,6 +280,7 @@ app.post('/api/reset-password', async (req, res) => {
 
     if (result.rows.length === 0) {
       await client.query('ROLLBACK')
+      transactionStarted = false
 
       return res.status(400).json({
         message: 'Reset link is invalid or has expired. Please request a new one.'
@@ -305,12 +297,13 @@ app.post('/api/reset-password', async (req, res) => {
     )
 
     await client.query('COMMIT')
+    transactionStarted = false
 
     res.json({
       message: 'Password reset successful! Please sign in with your new password.'
     })
   } catch (error) {
-    if (client) {
+    if (client && transactionStarted) {
       await client.query('ROLLBACK')
     }
 
