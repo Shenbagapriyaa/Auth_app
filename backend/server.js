@@ -38,7 +38,9 @@ app.get('/api/db-test', async (req, res) => {
     })
   } catch (error) {
     console.error(error.message)
-    res.status(500).json({ message: 'Database connection failed' })
+    res.status(500).json({
+      message: 'Database connection failed'
+    })
   }
 })
 
@@ -55,10 +57,14 @@ app.post('/api/create-table', async (req, res) => {
       )
     `)
 
-    res.json({ message: 'Users table created successfully!' })
+    res.json({
+      message: 'Users table created successfully!'
+    })
   } catch (error) {
     console.error(error.message)
-    res.status(500).json({ message: 'Table creation failed' })
+    res.status(500).json({
+      message: 'Table creation failed'
+    })
   }
 })
 
@@ -68,13 +74,17 @@ app.post('/api/signup', async (req, res) => {
     const { name, email, password } = req.body
 
     if (!name || !email || !password) {
-      return res.status(400).json({ message: 'All fields are required' })
+      return res.status(400).json({
+        message: 'All fields are required'
+      })
     }
 
     const hashedPassword = await bcrypt.hash(password, 10)
 
     const result = await pool.query(
-      'INSERT INTO users (name, email, password) VALUES ($1, $2, $3) RETURNING id, name, email',
+      `INSERT INTO users (name, email, password)
+       VALUES ($1, $2, $3)
+       RETURNING id, name, email`,
       [name, email, hashedPassword]
     )
 
@@ -84,11 +94,15 @@ app.post('/api/signup', async (req, res) => {
     })
   } catch (error) {
     if (error.code === '23505') {
-      return res.status(409).json({ message: 'Email already registered' })
+      return res.status(409).json({
+        message: 'Email already registered'
+      })
     }
 
     console.error(error.message)
-    res.status(500).json({ message: 'Signup failed' })
+    res.status(500).json({
+      message: 'Signup failed'
+    })
   }
 })
 
@@ -140,7 +154,9 @@ app.post('/api/signin', async (req, res) => {
     })
   } catch (error) {
     console.error(error.message)
-    res.status(500).json({ message: 'Signin failed' })
+    res.status(500).json({
+      message: 'Signin failed'
+    })
   }
 })
 
@@ -160,7 +176,6 @@ app.post('/api/forgot-password', async (req, res) => {
       [email]
     )
 
-    // Give the same response whether the email exists or not
     if (result.rows.length === 0) {
       return res.json({
         message: 'If the account exists, a reset link has been sent.'
@@ -170,6 +185,7 @@ app.post('/api/forgot-password', async (req, res) => {
     const userId = result.rows[0].id
 
     const resetToken = crypto.randomBytes(32).toString('hex')
+
     const hashedToken = crypto
       .createHash('sha256')
       .update(resetToken)
@@ -206,6 +222,7 @@ app.post('/api/forgot-password', async (req, res) => {
     })
   } catch (error) {
     console.error('Forgot password error:', error.message)
+
     res.status(500).json({
       message: 'Unable to send reset email. Please try again.'
     })
@@ -214,7 +231,7 @@ app.post('/api/forgot-password', async (req, res) => {
 
 // Reset Password
 app.post('/api/reset-password', async (req, res) => {
-  const client = await pool.connect()
+  let client
 
   try {
     const { token, password } = req.body
@@ -239,6 +256,8 @@ app.post('/api/reset-password', async (req, res) => {
       .update(token)
       .digest('hex')
 
+    client = await pool.connect()
+
     await client.query('BEGIN')
 
     const result = await client.query(
@@ -257,6 +276,7 @@ app.post('/api/reset-password', async (req, res) => {
     }
 
     const userId = result.rows[0].user_id
+
     const hashedPassword = await bcrypt.hash(password, 10)
 
     await client.query(
@@ -270,20 +290,39 @@ app.post('/api/reset-password', async (req, res) => {
       message: 'Password reset successful! Please sign in with your new password.'
     })
   } catch (error) {
-    await client.query('ROLLBACK')
+    if (client) {
+      await client.query('ROLLBACK')
+    }
+
     console.error('Reset password error:', error.message)
 
     res.status(500).json({
       message: 'Password reset failed. Please try again.'
     })
   } finally {
-    client.release()
+    if (client) {
+      client.release()
+    }
   }
 })
 
-// Create reset-token table and start server
+// Create tables and start server
 async function startServer() {
   try {
+    // Create users table first
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(100) NOT NULL,
+        email VARCHAR(150) UNIQUE NOT NULL,
+        password VARCHAR(255) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `)
+
+    console.log('Users table ready!')
+
+    // Create password reset tokens table
     await pool.query(`
       CREATE TABLE IF NOT EXISTS password_reset_tokens (
         id SERIAL PRIMARY KEY,
@@ -296,10 +335,10 @@ async function startServer() {
 
     console.log('Password reset table ready!')
 
-    const PORT = 5000
+    const PORT = process.env.PORT || 5000
 
-    app.listen(PORT, () => {
-      console.log(`Server running on http://localhost:${PORT}`)
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Server running on port ${PORT}`)
     })
   } catch (error) {
     console.error('Server startup failed:', error.message)
